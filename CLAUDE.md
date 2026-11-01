@@ -9,7 +9,7 @@ Read this before making any changes. These rules apply to both the Homey (Node.j
 
 Task-oriented procedures live in project skills under `.claude/skills/`. Invoke them when the task applies:
 
-- **`todo-maintenance`** — editing or completing items in TODO.md.
+- **`issue-tracking`** — the backlog lives in GitHub Issues (milestones = groups, in order); creating, picking, and closing tasks. There is no TODO.md.
 - **`write-tests`** — testing rules, mocks, naming, coverage targets (Homey > 65%, Android > 65%, `MessageProtocol`/`PlaybackHandleStore` > 80%), and test-data hygiene. Do not consider a group done until coverage targets are met.
 - **`homey-sdk`** — Homey SDK v3 gotchas (Flow triggers, capabilities) and running the app with `homey app run --remote`.
 - **`android-device-deploy`** — installing and relaunching on a physical device via adb.
@@ -57,4 +57,4 @@ Task-oriented procedures live in project skills under `.claude/skills/`. Invoke 
 
 ## Daily routines
 
-- **todoist-triage**: `/todoist-triage huset, hytta o.l./surplus-soundboard` — run daily to pull new tasks from Todoist into this repo.
+- **todoist-triage**: `/todoist-triage huset, hytta o.l./surplus-soundboard` — run daily to pull new tasks from Todoist into this repo as GitHub issues (see `issue-tracking`).

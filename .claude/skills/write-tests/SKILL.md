@@ -1,12 +1,12 @@
 ---
 name: write-tests
-description: Testing rules and conventions for the Homey (Node.js) and Android (Kotlin) sides — coverage targets, mocks, file naming, test style, Playwright pairing tests, and test-data hygiene. Use when writing or changing tests, or before marking a TODO group complete.
+description: Testing rules and conventions for the Homey (Node.js) and Android (Kotlin) sides — coverage targets, mocks, file naming, test style, Playwright pairing tests, and test-data hygiene. Use when writing or changing tests, or before closing a milestone (group).
 ---
 
 # Writing tests
 
 ## Every step is independently testable
-- Each TODO item must add at least one test file or meaningful tests to an existing one.
+- Each issue must add at least one test file or meaningful tests to an existing one.
 - If a module can't be tested without a real device, running Homey, or real Android device, the architecture is wrong — fix that first.
 
 ## Coverage (must be met before a group is done)
