@@ -1,7 +1,9 @@
 package com.soundboard.data
 
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -136,13 +138,19 @@ class PlaybackRepositoryTest {
         assertEquals(0L, map["loop-h"]?.durationMs)
     }
 
+    // stopRequests has no replay, so a request is only seen by collectors that are
+    // already subscribed. UNDISPATCHED makes the collector subscribe before the test
+    // body continues; a plain launch would only start once the body suspends.
+
     @Test
     fun `requestStop emits handle to stopRequests flow`() = runTest {
         val collected = mutableListOf<String>()
-        val job = launch { repo.stopRequests.collect { collected += it } }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.stopRequests.collect { collected += it }
+        }
 
         repo.requestStop("h-stop")
-        kotlinx.coroutines.delay(50)
+        runCurrent()
         job.cancel()
 
         assertTrue("requestStop should emit the handle", "h-stop" in collected)
@@ -151,14 +159,30 @@ class PlaybackRepositoryTest {
     @Test
     fun `requestStop with multiple handles emits all`() = runTest {
         val collected = mutableListOf<String>()
-        val job = launch { repo.stopRequests.collect { collected += it } }
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.stopRequests.collect { collected += it }
+        }
 
         repo.requestStop("h1")
         repo.requestStop("h2")
         repo.requestStop("h3")
-        kotlinx.coroutines.delay(50)
+        runCurrent()
         job.cancel()
 
         assertEquals(listOf("h1", "h2", "h3"), collected)
+    }
+
+    @Test
+    fun `a stop request made before anyone collects is not replayed to a later collector`() = runTest {
+        repo.requestStop("early")
+
+        val collected = mutableListOf<String>()
+        val job = launch(start = CoroutineStart.UNDISPATCHED) {
+            repo.stopRequests.collect { collected += it }
+        }
+        runCurrent()
+        job.cancel()
+
+        assertTrue(collected.isEmpty())
     }
 }

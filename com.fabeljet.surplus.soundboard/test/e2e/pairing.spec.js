@@ -58,7 +58,7 @@ test.describe('Pairing UI', () => {
     await page.fill('#port', '8765');
     await page.click('#btn');
 
-    await expect(page.locator('#status')).not.toContainText('Could not connect');
+    await expect(page.locator('#status')).not.toContainText('Could not reach');
     await page.waitForFunction(() => window.__doneCalled !== undefined || true, null, { timeout: 2000 });
   });
 
@@ -68,7 +68,7 @@ test.describe('Pairing UI', () => {
     await page.fill('#ip', '10.0.0.1');
     await page.click('#btn');
 
-    await expect(page.locator('#status')).toContainText('Could not connect');
+    await expect(page.locator('#status')).toContainText('Could not reach');
   });
 
   test('button is re-enabled after failed connection (retry possible)', async ({ page }) => {
@@ -77,7 +77,7 @@ test.describe('Pairing UI', () => {
     await page.fill('#ip', '10.0.0.1');
     await page.click('#btn');
 
-    await expect(page.locator('#status')).toContainText('Could not connect');
+    await expect(page.locator('#status')).toContainText('Could not reach');
     await expect(page.locator('#btn')).toBeEnabled();
   });
 
@@ -100,11 +100,11 @@ test.describe('Pairing UI', () => {
 
     await page.fill('#ip', '192.168.1.1');
     await page.click('#btn');
-    await expect(page.locator('#status')).toContainText('Could not connect');
+    await expect(page.locator('#status')).toContainText('Could not reach');
 
     // Retry: button should be re-enabled
     await page.click('#btn');
-    await expect(page.locator('#status')).not.toContainText('Could not connect');
+    await expect(page.locator('#status')).not.toContainText('Could not reach');
   });
 
   test('port defaults to 8765', async ({ page }) => {
