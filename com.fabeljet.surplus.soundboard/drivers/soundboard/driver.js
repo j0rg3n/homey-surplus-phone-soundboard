@@ -2,7 +2,7 @@
 
 const { Driver } = require('homey');
 const WebSocketClient = require('../../lib/WebSocketClient');
-const { DEFAULT_PORT } = require('../../lib/constants');
+const { normalizeAddress } = require('../../lib/ConnectionSettings');
 
 class SoundboardDriver extends Driver {
 
@@ -87,19 +87,43 @@ class SoundboardDriver extends Driver {
   }
 
   async onPair(session) {
-    session.setHandler('connect', async ({ ip, port }) => {
-      const client = new WebSocketClient({
-        ip,
-        port: Number(port) || DEFAULT_PORT,
-        onMessage: () => {},
-        onConnect: () => {},
-        onDisconnect: () => {},
-      });
+    session.setHandler('connect', async ({ ip, port }) => this._probe(ip, port));
+  }
 
-      const helloAck = await client.connect();
-      await client.disconnect();
-      return { deviceName: helloAck.deviceName };
+  /**
+   * Repair view: lets the user point an existing device at a new address without
+   * removing it (which would break every Flow that uses it).
+   */
+  async onRepair(session, device) {
+    session.setHandler('getAddress', async () => {
+      const { ip, port } = device.getSettings();
+      return { ip, port };
     });
+
+    session.setHandler('connect', async ({ ip, port }) => {
+      const result = await this._probe(ip, port);
+      await device.updateAddress(ip, port);
+      return result;
+    });
+  }
+
+  /** One-shot hello/hello_ack handshake. Rejects with a readable message on failure. */
+  async _probe(ip, port) {
+    const address = normalizeAddress(ip, port);
+    const client = new WebSocketClient({
+      ip: address.ip,
+      port: address.port,
+      onMessage: () => {},
+      onConnect: () => {},
+      onDisconnect: () => {},
+    });
+
+    try {
+      const helloAck = await client.connect();
+      return { deviceName: helloAck.deviceName };
+    } finally {
+      await client.disconnect();
+    }
   }
 
 }

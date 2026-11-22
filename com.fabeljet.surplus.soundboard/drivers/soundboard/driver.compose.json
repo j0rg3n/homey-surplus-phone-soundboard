@@ -16,5 +16,41 @@
     {
       "id": "start"
     }
+  ],
+  "repair": [
+    {
+      "id": "repair"
+    }
+  ],
+  "settings": [
+    {
+      "type": "group",
+      "label": {
+        "en": "Connection"
+      },
+      "children": [
+        {
+          "id": "ip",
+          "type": "text",
+          "label": {
+            "en": "IP address"
+          },
+          "hint": {
+            "en": "IP address (or hostname) of the Android device running the Soundboard app. Saving reconnects to the new address."
+          },
+          "value": ""
+        },
+        {
+          "id": "port",
+          "type": "number",
+          "label": {
+            "en": "Port"
+          },
+          "value": 8765,
+          "min": 1,
+          "max": 65535
+        }
+      ]
+    }
   ]
 }

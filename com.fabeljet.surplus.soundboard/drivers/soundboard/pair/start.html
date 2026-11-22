@@ -50,7 +50,7 @@
         await Homey.createDevice({
           name: result.deviceName,
           data: { id: ip + ':' + port },
-          store: { ip, port },
+          settings: { ip, port },
         });
         Homey.done();
       } catch (err) {

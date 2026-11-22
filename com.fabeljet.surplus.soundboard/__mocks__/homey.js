@@ -11,6 +11,10 @@ class Device {
   async setCapabilityValue() {}
   async setStoreValue() {}
   getStoreValue() {}
+  getSettings() { return {}; }
+  async setSettings() {}
+  hasCapability() { return true; }
+  async addCapability() {}
   registerCapabilityListener() {}
 }
 

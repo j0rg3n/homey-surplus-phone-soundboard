@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import android.util.Log
@@ -34,6 +35,8 @@ class PlaybackService : Service() {
     @Inject lateinit var playbackRepository: PlaybackRepository
 
     private var server: ApplicationEngine? = null
+    private lateinit var wifiLock: WifiLockHolder
+    private lateinit var watchdog: ListenerWatchdog
     private val audioEngine = AudioEngine()
     val sessionRegistry = SessionRegistry()
 
@@ -46,7 +49,19 @@ class PlaybackService : Service() {
     override fun onCreate() {
         super.onCreate()
         startAsForeground()
+        // applicationContext: WifiManager obtained from a Service context can leak it.
+        wifiLock = WifiLockHolder(
+            applicationContext.getSystemService(WifiManager::class.java),
+            log = { Log.d(TAG, it) },
+        )
+        wifiLock.acquire()
         startWebSocketServer()
+        watchdog = ListenerWatchdog(
+            scope = serviceScope,
+            isListening = { isPortListening(Constants.DEFAULT_PORT) },
+            restart = { restartWebSocketServer() },
+            log = { Log.w(TAG, it) },
+        ).also { it.start() }
         observeLibrary()
         observeStopRequests()
         observeMuted()
@@ -56,7 +71,9 @@ class PlaybackService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (::watchdog.isInitialized) watchdog.stop()
         server?.stop(gracePeriodMillis = 500, timeoutMillis = 2_000)
+        if (::wifiLock.isInitialized) wifiLock.release()
         Log.d(TAG, "Service destroyed")
     }
 
@@ -102,18 +119,34 @@ class PlaybackService : Service() {
         val port = Constants.DEFAULT_PORT
         Log.d(TAG, "Starting WebSocket server on port $port")
 
-        server = embeddedServer(CIO, port = port) {
-            soundboardWebSocketModule(
-                audioEngine = audioEngine,
-                registry = sessionRegistry,
-                deviceName = Build.MODEL,
-                sounds = { cachedSounds },
-                lookupSound = { id -> sampleRepository.getById(id) },
-                playbackRepository = playbackRepository,
-            )
-        }.also { it.start(wait = false) }
+        // A failure to bind (port still in TIME_WAIT, interface not up yet) must not
+        // kill the service: the watchdog retries.
+        try {
+            server = embeddedServer(CIO, port = port) {
+                soundboardWebSocketModule(
+                    audioEngine = audioEngine,
+                    registry = sessionRegistry,
+                    deviceName = Build.MODEL,
+                    sounds = { cachedSounds },
+                    lookupSound = { id -> sampleRepository.getById(id) },
+                    playbackRepository = playbackRepository,
+                )
+            }.also { it.start(wait = false) }
+            Log.d(TAG, "WebSocket server started")
+        } catch (e: Exception) {
+            server = null
+            Log.e(TAG, "WebSocket server failed to start on port $port", e)
+        }
+    }
 
-        Log.d(TAG, "WebSocket server started")
+    private fun restartWebSocketServer() {
+        try {
+            server?.stop(gracePeriodMillis = 0, timeoutMillis = 1_000)
+        } catch (e: Exception) {
+            Log.w(TAG, "Stopping the old WebSocket server failed", e)
+        }
+        server = null
+        startWebSocketServer()
     }
 
     private fun observeLibrary() {

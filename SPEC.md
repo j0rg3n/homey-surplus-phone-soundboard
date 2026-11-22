@@ -77,7 +77,7 @@ test/
 - **Android:** Ktor WebSocket server running in a foreground `PlaybackService`
 - **Homey:** WebSocket client in `WebSocketClient.js`
 - **Heartbeat:** Homey sends `ping` every 15 seconds; Android responds with `pong`. If 3 consecutive pings go unanswered, Homey marks device unavailable and fires `done` with `reason: "connection_lost"` for all in-flight handles.
-- **Reconnect:** Homey reconnects with exponential backoff (1s, 2s, 4s, 8s, max 30s).
+- **Reconnect:** Homey reconnects with exponential backoff (1s, 2s, 4s, 8s, max 30s). This also applies when the *first* connection after the device initialises fails (Android app closed, phone asleep, network down): the device stays unavailable and keeps retrying until the connection succeeds. Only the pairing probe (a one-shot `connect()`) does not retry.
 
 ### 3.2 Message Format
 
@@ -300,6 +300,8 @@ Settings accessible via toolbar gear icon from either screen.
 - Starts on app launch, survives backgrounding.
 - Hosts both the WebSocket server and the audio engine.
 - Only stopped by explicit user action in Settings ("Stop service").
+- Holds a Wi-Fi lock (`WifiManager.WifiLock`, low-latency mode on API 29+, high-performance below) for as long as the service runs, so the Wi-Fi radio does not drop into power-save and stop answering Homey. Requires the `WAKE_LOCK` permission. The lock is released in `onDestroy`.
+- Watchdog: every 30 s the service probes its own listening port on loopback. If nothing accepts the connection, the WebSocket server is stopped and started again. A failure to bind at start-up is logged and retried by the same watchdog instead of crashing the service.
 - Notification channel ID: `soundboard_service`.
 
 ### 6.2 WebSocket Server
@@ -370,9 +372,15 @@ Every subsequent `hello` (including reconnects) includes the stored `pairingToke
 
 | Setting ID | Type | Default | Notes |
 |---|---|---|---|
-| `ip_address` | string | — | Android device IP |
-| `port` | number | `8765` | WebSocket port |
+| `ip` | string | — | Android device IP or hostname. Editable in Advanced settings; saving reconnects to the new address. |
+| `port` | number | `8765` | WebSocket port. Editable in Advanced settings; saving reconnects. |
 | `reconnect_max_ms` | number | `30000` | Max reconnect backoff in ms |
+
+Existing devices paired before these settings existed have the address in the device store only. On start-up, if the `ip` setting is empty, it is seeded from the store, so no re-pair is needed.
+
+Changing the address keeps the Homey device (and therefore every Flow that uses it). The device `data.id` assigned at pairing is not changed.
+
+**Repair:** the device also has a Homey *Repair* view (device → Repair). It asks for IP and port, probes the Android app with a `hello`, and only then saves the new address to the settings and reconnects. It is the explicit alternative to editing the settings by hand.
 
 ### 8.3 Capabilities
 
@@ -454,7 +462,7 @@ store.isPlaying(soundName)  // → boolean
 ## 11. `WebSocketClient.js` Interface
 
 ```js
-new WebSocketClient({ ip, port, onMessage, onConnect, onDisconnect })
+new WebSocketClient({ ip, port, onMessage, onConnect, onDisconnect, retryInitial = false })
 
 async connect()
 async disconnect()
@@ -462,7 +470,7 @@ async send(messageObject)   // serializes via MessageProtocol
 isConnected()               // → boolean
 ```
 
-Reconnect with backoff is internal. Fires `onDisconnect` on drop, `onConnect` on (re)establish.
+Reconnect with backoff is internal. Fires `onDisconnect` on drop, `onConnect` on (re)establish. With `retryInitial: true` the client keeps retrying (same backoff) when the first connection attempt fails; the default `false` is for one-shot probes such as pairing. The `connect()` promise still rejects on the first failure either way.
 
 ---
 

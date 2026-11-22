@@ -185,6 +185,49 @@
         ]
       },
       {
+        "id": "play_sound_advanced",
+        "title": {
+          "en": "Play a sound (advanced)"
+        },
+        "titleFormatted": {
+          "en": "Play [[sound]] at volume [[volume]]"
+        },
+        "args": [
+          {
+            "name": "device",
+            "type": "device",
+            "filter": "driver_id=soundboard"
+          },
+          {
+            "name": "sound",
+            "type": "autocomplete",
+            "placeholder": {
+              "en": "Search sounds…"
+            }
+          },
+          {
+            "name": "volume",
+            "type": "number",
+            "min": 0,
+            "max": 400,
+            "step": 1,
+            "placeholder": {
+              "en": "100"
+            }
+          }
+        ],
+        "tokens": [
+          {
+            "name": "handle",
+            "type": "string",
+            "title": {
+              "en": "Handle"
+            },
+            "example": "550e8400-e29b-41d4-a716-446655440000"
+          }
+        ]
+      },
+      {
         "id": "set_volume",
         "title": {
           "en": "Set global volume"
@@ -258,7 +301,7 @@
       },
       "class": "speaker",
       "capabilities": [
-        "speaker_playing"
+        "volume_mute"
       ],
       "platforms": [
         "local"
@@ -269,6 +312,42 @@
       "pair": [
         {
           "id": "start"
+        }
+      ],
+      "repair": [
+        {
+          "id": "repair"
+        }
+      ],
+      "settings": [
+        {
+          "type": "group",
+          "label": {
+            "en": "Connection"
+          },
+          "children": [
+            {
+              "id": "ip",
+              "type": "text",
+              "label": {
+                "en": "IP address"
+              },
+              "hint": {
+                "en": "IP address (or hostname) of the Android device running the Soundboard app. Saving reconnects to the new address."
+              },
+              "value": ""
+            },
+            {
+              "id": "port",
+              "type": "number",
+              "label": {
+                "en": "Port"
+              },
+              "value": 8765,
+              "min": 1,
+              "max": 65535
+            }
+          ]
         }
       ],
       "id": "soundboard"

@@ -14,7 +14,12 @@ const {
 
 class WebSocketClient {
 
-  constructor({ ip, port, onMessage, onConnect, onDisconnect }) {
+  /**
+   * @param {boolean} [retryInitial=false] - Keep retrying (with backoff) when the
+   *   first connection attempt fails. Leave false for one-shot probes (pairing).
+   */
+  constructor({ ip, port, onMessage, onConnect, onDisconnect, retryInitial = false }) {
+    this._retryInitial = retryInitial;
     this._ip = ip;
     this._port = port;
     this._onMessage = onMessage;
@@ -118,10 +123,10 @@ class WebSocketClient {
 
       if (wasConnected && this._onDisconnect) this._onDisconnect();
 
-      // If destroyed, or if hello_ack was never received (reconnectDelay still
-      // null, meaning this was a pairing probe that was never fully connected),
-      // do not attempt to reconnect.
-      if (!this._destroyed && this._reconnectDelay !== null) {
+      // Do not reconnect if destroyed. If hello_ack was never received
+      // (reconnectDelay still null) only retry when retryInitial is set;
+      // otherwise this was a one-shot probe such as pairing.
+      if (!this._destroyed && (this._reconnectDelay !== null || this._retryInitial)) {
         this._scheduleReconnect();
       }
 
@@ -143,7 +148,7 @@ class WebSocketClient {
   }
 
   _scheduleReconnect() {
-    const delay = this._reconnectDelay;
+    const delay = this._reconnectDelay ?? RECONNECT_BASE_MS;
     // Prepare next delay (capped).
     this._reconnectDelay = Math.min(delay * 2, RECONNECT_MAX_MS);
 

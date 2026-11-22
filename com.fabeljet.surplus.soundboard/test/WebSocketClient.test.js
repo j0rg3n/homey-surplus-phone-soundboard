@@ -325,6 +325,89 @@ describe('WebSocketClient', () => {
     });
   });
 
+  // ── initial connect failure ────────────────────────────────────────────────
+
+  describe('initial connect failure', () => {
+    /** Accepts the next connection, reads hello, then drops it without hello_ack. */
+    async function failNextAttempt() {
+      const serverSocket = await nextServerSocket(server);
+      await nextMessage(serverSocket); // consume hello
+      serverSocket.close();
+    }
+
+    test('retryInitial: retries after RECONNECT_BASE_MS and connects once the server answers', async () => {
+      const onConnect = jest.fn();
+      client = new WebSocketClient({ ip: '127.0.0.1', port, onConnect, retryInitial: true });
+
+      const connectPromise = client.connect();
+      const rejected = expect(connectPromise).rejects.toThrow();
+      await failNextAttempt();
+      await rejected;
+      expect(onConnect).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(RECONNECT_BASE_MS);
+
+      const serverSocket2 = await nextServerSocket(server);
+      await nextMessage(serverSocket2); // consume hello
+      sendHelloAck(serverSocket2);
+
+      await waitUntil(() => onConnect.mock.calls.length > 0);
+      expect(client.isConnected()).toBe(true);
+    });
+
+    test('retryInitial: keeps backing off while the server keeps failing', async () => {
+      client = new WebSocketClient({ ip: '127.0.0.1', port, retryInitial: true });
+      const connections = jest.fn();
+      server.on('connection', connections);
+
+      const rejected = expect(client.connect()).rejects.toThrow();
+      await failNextAttempt();
+      await rejected;
+      expect(connections).toHaveBeenCalledTimes(1);
+
+      // 1st retry at BASE, 2nd at 2x BASE.
+      jest.advanceTimersByTime(RECONNECT_BASE_MS);
+      await failNextAttempt();
+      await waitUntil(() => client._reconnectTimer !== null); // 2x BASE retry scheduled
+
+      jest.advanceTimersByTime(RECONNECT_BASE_MS); // only half of the 2x delay
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(connections).toHaveBeenCalledTimes(2);
+
+      jest.advanceTimersByTime(RECONNECT_BASE_MS);
+      await waitUntil(() => connections.mock.calls.length === 3);
+    });
+
+    test('retryInitial: no retry after disconnect()', async () => {
+      client = new WebSocketClient({ ip: '127.0.0.1', port, retryInitial: true });
+      const connections = jest.fn();
+      server.on('connection', connections);
+
+      const rejected = expect(client.connect()).rejects.toThrow();
+      await failNextAttempt();
+      await rejected;
+
+      await client.disconnect();
+      jest.advanceTimersByTime(RECONNECT_MAX_MS * 2);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(connections).toHaveBeenCalledTimes(1);
+    });
+
+    test('default (one-shot probe): does not retry after a failed first connect', async () => {
+      client = new WebSocketClient({ ip: '127.0.0.1', port });
+      const connections = jest.fn();
+      server.on('connection', connections);
+
+      const rejected = expect(client.connect()).rejects.toThrow();
+      await failNextAttempt();
+      await rejected;
+
+      jest.advanceTimersByTime(RECONNECT_MAX_MS * 2);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(connections).toHaveBeenCalledTimes(1);
+    });
+  });
+
   // ── ping/pong heartbeat ────────────────────────────────────────────────────
 
   describe('ping/pong heartbeat', () => {

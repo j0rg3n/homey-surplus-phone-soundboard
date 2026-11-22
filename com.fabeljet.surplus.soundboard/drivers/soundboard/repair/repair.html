@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Repair Surplus Soundboard</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; color: #333; }
+    h2 { margin: 0 0 8px; font-size: 18px; }
+    p.hint { margin: 0 0 20px; font-size: 13px; color: #666; }
+    label { display: block; margin-bottom: 16px; font-size: 14px; font-weight: 500; }
+    input { display: block; width: 100%; margin-top: 4px; padding: 8px 10px; font-size: 14px;
+            border: 1px solid #ccc; border-radius: 6px; }
+    button { display: block; width: 100%; padding: 10px; font-size: 14px; font-weight: 600;
+             background: #6C5CE7; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    button:disabled { opacity: 0.5; cursor: default; }
+    #status { margin-top: 14px; font-size: 13px; color: #c00; min-height: 18px; }
+  </style>
+</head>
+<body>
+  <h2>Change the Android device address</h2>
+  <p class="hint">Use this when the phone has a new IP address. The device stays in Homey, so your Flows keep working. The new address is only saved if the Soundboard app answers there.</p>
+
+  <label>
+    IP address
+    <input id="ip" type="text" placeholder="192.168.1.100" autocomplete="off" />
+  </label>
+  <label>
+    Port
+    <input id="port" type="number" value="8765" min="1" max="65535" />
+  </label>
+
+  <button id="btn" onclick="connect()">Save and reconnect</button>
+  <div id="status"></div>
+
+  <script>
+    // Pre-fill with the address currently in use.
+    Homey.emit('getAddress').then((current) => {
+      if (!current) return;
+      if (current.ip) document.getElementById('ip').value = current.ip;
+      if (current.port) document.getElementById('port').value = current.port;
+    }).catch(() => {});
+
+    async function connect() {
+      const ip = document.getElementById('ip').value.trim();
+      const port = parseInt(document.getElementById('port').value, 10) || 8765;
+      const btn = document.getElementById('btn');
+      const status = document.getElementById('status');
+
+      if (!ip) { status.textContent = 'Enter the IP address of your Android device.'; return; }
+
+      btn.disabled = true;
+      status.textContent = 'Connecting…';
+
+      try {
+        await Homey.emit('connect', { ip, port });
+        Homey.done();
+      } catch (err) {
+        status.innerHTML = 'Could not reach the Soundboard app. Make sure it is open on your Android device and the IP address is correct.<br><span style="color:#999;font-size:11px">' + err.message + '</span>';
+        btn.disabled = false;
+      }
+    }
+  </script>
+</body>
+</html>

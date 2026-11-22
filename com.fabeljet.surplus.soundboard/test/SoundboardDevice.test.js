@@ -9,6 +9,10 @@ jest.mock('homey', () => ({
     async setCapabilityValue() {}
     async setStoreValue() {}
     getStoreValue() {}
+    getSettings() { return {}; }
+    async setSettings() {}
+    hasCapability() { return true; }
+    async addCapability() {}
     registerCapabilityListener() {}
   },
 }));
@@ -28,14 +32,21 @@ function makeTriggerCard(triggersMap, id) {
   };
 }
 
-function createDevice() {
+function createDevice({ settingsOverride = {}, storeOverride = {}, capabilitiesOverride = ['volume_mute'] } = {}) {
   const device = new SoundboardDevice();
   const triggers = {};
   const capabilities = {};
   const storeValues = {};
+  const settingsValues = { ip: '127.0.0.1', port: 8765, ...settingsOverride };
+  const clients = [];
   let mockClient;
 
-  device.getStore = () => ({ ip: '127.0.0.1', port: 8765, ...storeValues });
+  device.getStore = () => ({ ...storeOverride, ...storeValues });
+  device.getSettings = () => ({ ...settingsValues });
+  device.setSettings = jest.fn(async (values) => { Object.assign(settingsValues, values); });
+  const capabilityList = new Set(capabilitiesOverride);
+  device.hasCapability = jest.fn((id) => capabilityList.has(id));
+  device.addCapability = jest.fn(async (id) => { capabilityList.add(id); });
   device.setCapabilityValue = jest.fn(async (cap, val) => { capabilities[cap] = val; });
   device.setStoreValue = jest.fn(async (key, val) => { storeValues[key] = val; });
   device.getStoreValue = (key) => storeValues[key];
@@ -50,10 +61,15 @@ function createDevice() {
   };
   device._createClient = (opts) => {
     mockClient = new MockWebSocketClient(opts);
+    mockClient.options = opts;
+    clients.push(mockClient);
     return mockClient;
   };
 
-  return { device, triggers, capabilities, storeValues, getMockClient: () => mockClient };
+  return {
+    device, triggers, capabilities, storeValues, settingsValues, clients,
+    getMockClient: () => mockClient,
+  };
 }
 
 describe('SoundboardDevice', () => {
@@ -95,7 +111,172 @@ describe('SoundboardDevice', () => {
         return mc;
       };
       await device.onInit();
-      expect(device.setUnavailable).toHaveBeenCalledWith('refused');
+      expect(device.setUnavailable).toHaveBeenCalledWith('Cannot reach 127.0.0.1:8765 (refused)');
+    });
+  });
+
+  describe('capability migration', () => {
+    it('adds volume_mute to a device that was paired without it', async () => {
+      const { device } = createDevice({ capabilitiesOverride: ['speaker_playing'] });
+      await device.onInit();
+      expect(device.addCapability).toHaveBeenCalledWith('volume_mute');
+    });
+
+    it('adds the capability before the first write to it', async () => {
+      const { device, getMockClient } = createDevice({ capabilitiesOverride: [] });
+      const order = [];
+      device.addCapability = jest.fn(async () => { order.push('add'); });
+      device.setCapabilityValue = jest.fn(async (cap) => { order.push(`set:${cap}`); });
+      device._createClient = (opts) => {
+        const mc = new MockWebSocketClient(opts);
+        mc.connect = async () => { opts.onConnect({ deviceName: 'T', sounds: [], muted: true }); };
+        return mc;
+      };
+      await device.onInit();
+      expect(order).toEqual(['add', 'set:volume_mute']);
+    });
+
+    it('does nothing when the device already has volume_mute', async () => {
+      const { device } = createDevice();
+      await device.onInit();
+      expect(device.addCapability).not.toHaveBeenCalled();
+    });
+
+    it('still connects when adding the capability fails', async () => {
+      const { device, getMockClient } = createDevice({ capabilitiesOverride: [] });
+      device.addCapability = jest.fn(async () => { throw new Error('boom'); });
+      await device.onInit();
+      expect(device.error).toHaveBeenCalled();
+      expect(getMockClient().isConnected()).toBe(true);
+    });
+  });
+
+  describe('connection address', () => {
+    const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+    it('connects to the address from the settings and retries the initial connect', async () => {
+      const { device, getMockClient } = createDevice({ settingsOverride: { ip: '10.0.0.7', port: 9001 } });
+      await device.onInit();
+      expect(getMockClient().options).toMatchObject({ ip: '10.0.0.7', port: 9001, retryInitial: true });
+    });
+
+    it('legacy device: falls back to the store and seeds the settings from it', async () => {
+      const { device, getMockClient, settingsValues } = createDevice({
+        settingsOverride: { ip: '', port: 8765 },
+        storeOverride: { ip: '10.0.0.5', port: 8770 },
+      });
+      await device.onInit();
+      expect(getMockClient().options).toMatchObject({ ip: '10.0.0.5', port: 8770 });
+      expect(device.setSettings).toHaveBeenCalledWith({ ip: '10.0.0.5', port: 8770 });
+      expect(settingsValues).toMatchObject({ ip: '10.0.0.5', port: 8770 });
+    });
+
+    it('does not rewrite the settings when they are already filled in', async () => {
+      const { device } = createDevice({ storeOverride: { ip: '10.0.0.5', port: 8770 } });
+      await device.onInit();
+      expect(device.setSettings).not.toHaveBeenCalled();
+    });
+
+    describe('onSettings', () => {
+      it('reconnects to the new address when the ip changes', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        await device.onSettings({
+          newSettings: { ip: '10.0.0.9', port: 8765 },
+          changedKeys: ['ip'],
+        });
+        await flush();
+        expect(clients).toHaveLength(2);
+        expect(clients[0].isConnected()).toBe(false);
+        expect(clients[1].options).toMatchObject({ ip: '10.0.0.9', port: 8765 });
+        expect(clients[1].isConnected()).toBe(true);
+      });
+
+      it('reconnects when only the port changes', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        await device.onSettings({ newSettings: { ip: '127.0.0.1', port: 9000 }, changedKeys: ['port'] });
+        await flush();
+        expect(clients[1].options.port).toBe(9000);
+      });
+
+      it('does nothing for unrelated settings', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        await device.onSettings({ newSettings: {}, changedKeys: ['something_else'] });
+        expect(clients).toHaveLength(1);
+      });
+
+      it('rejects an invalid address so Homey refuses to save it, and keeps the old connection', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        await expect(device.onSettings({
+          newSettings: { ip: 'not an ip', port: 8765 },
+          changedKeys: ['ip'],
+        })).rejects.toThrow('not a valid IP address');
+        expect(clients).toHaveLength(1);
+        expect(clients[0].isConnected()).toBe(true);
+      });
+
+      it('saves an unreachable address without blocking, and reports it as unavailable', async () => {
+        const { device } = createDevice();
+        const base = device._createClient;
+        await device.onInit();
+        device._createClient = (opts) => {
+          const mc = base(opts);
+          mc.connect = async () => { throw new Error('timeout'); };
+          return mc;
+        };
+        await expect(device.onSettings({
+          newSettings: { ip: '10.0.0.200', port: 8765 },
+          changedKeys: ['ip'],
+        })).resolves.toBeUndefined();
+        await flush();
+        expect(device.setUnavailable).toHaveBeenLastCalledWith('Cannot reach 10.0.0.200:8765 (timeout)');
+      });
+
+      it('ends in-flight sounds with connection_lost when the address changes', async () => {
+        const { device, triggers, getMockClient } = createDevice();
+        await device.onInit();
+        getMockClient().simulateMessage({ type: MSG.STARTED, handle: 'h1', soundId: 'drum', soundName: 'Drum', durationMs: 5000 });
+        await device.onSettings({ newSettings: { ip: '10.0.0.9', port: 8765 }, changedKeys: ['ip'] });
+        await flush();
+        expect(triggers['sound_done']).toEqual({ sound_name: 'Drum', handle: 'h1', reason: 'connection_lost' });
+        expect(device.isAnySoundPlaying()).toBe(false);
+      });
+
+      it('late callbacks from the replaced client do not mark the new connection unavailable', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        await device.onSettings({ newSettings: { ip: '10.0.0.9', port: 8765 }, changedKeys: ['ip'] });
+        await flush();
+        device.setUnavailable.mockClear();
+        clients[0].simulateDisconnect();
+        clients[0].simulateMessage({ type: MSG.MUTE_STATE, muted: true });
+        expect(device.setUnavailable).not.toHaveBeenCalled();
+        expect(device.setCapabilityValue).not.toHaveBeenCalledWith('volume_mute', true);
+      });
+    });
+
+    describe('updateAddress (repair)', () => {
+      it('saves the new address to the settings and reconnects', async () => {
+        const { device, clients, settingsValues } = createDevice();
+        await device.onInit();
+        await device.updateAddress('10.0.0.9', 8800);
+        await flush();
+        expect(settingsValues).toMatchObject({ ip: '10.0.0.9', port: 8800 });
+        expect(clients).toHaveLength(2);
+        expect(clients[1].options).toMatchObject({ ip: '10.0.0.9', port: 8800 });
+      });
+
+      it('rejects an invalid address without touching the settings', async () => {
+        const { device, clients } = createDevice();
+        await device.onInit();
+        device.setSettings.mockClear();
+        await expect(device.updateAddress('', 8765)).rejects.toThrow('Enter the IP address');
+        expect(device.setSettings).not.toHaveBeenCalled();
+        expect(clients).toHaveLength(1);
+      });
     });
   });
 
