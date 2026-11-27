@@ -95,7 +95,7 @@ See CLAUDE.md for rules governing how this TODO should be maintained.
 *Per SPEC §19.7. Items are independent.*
 
 - [ ] **10.1** Camera capability report screen: for each camera, show hardware level, `MANUAL_SENSOR`, timestamp source, exposure/ISO ranges, max fps and rolling-shutter-skew support (SPEC §19.7.7); the report is built by a pure function with unit tests over fake characteristics.
-- [ ] **10.2** Probe protocol and sampling core, no camera: `probe_*`/`time_sync` messages in `Constants.kt` and `MessageProtocol.kt`, ROI mean + BT.601 conversion, mid-exposure timestamp maths, `locked` detection and batching (SPEC §19.7.2, §19.7.4); unit tests for each.
+- [x] **10.2** Probe protocol and sampling core, no camera: `probe_*`/`time_sync` messages in `Constants.kt` and `MessageProtocol.kt`, ROI mean + BT.601 conversion, mid-exposure timestamp maths, `locked` detection and batching (SPEC §19.7.2, §19.7.4); unit tests for each.
 
 ## Group 11 — Light Probe: On Device
 *Requires Group 10. Per SPEC §19.7. Items are independent.*
