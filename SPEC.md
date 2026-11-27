@@ -794,6 +794,113 @@ This section specifies planned Homey device types backed by other Android hardwa
 - The Android app represents all sensor types as sub-devices under the same Homey device, or as separate paired devices — decision deferred to implementation.
 - `sensor_update` is a new upstream message type; add to `constants.js`, `constants.kt`, `MessageProtocol.js`, and `MessageProtocol.kt` when implementing any sensor device.
 - Sensor permissions must be requested at runtime. If any permission is permanently denied, the corresponding device type shows as unavailable with a user-readable explanation.
+- The light probe (§19.7) is the exception to the one-connection model: it is used by a second paired client, so it needs multi-client support in the server.
+
+### 19.7 Light Probe (Measurement Mode)
+
+A measurement mode that turns the phone's camera into a **light meter**: it samples the brightness and colour of a small region of the camera image on every frame and streams those numbers, with exact timestamps, to a client. It exists to measure how real lamps respond to commands (fade shape, start delay, whether a requested transition duration is honoured), which the lamps' own APIs do not report. It is a measurement tool first and a Homey device second: the primary consumer is a development rig on the same LAN, not a Flow card.
+
+**No images leave the phone.** Frames are reduced to a handful of numbers on the device and discarded. Nothing is stored. Android's camera-in-use indicator stays visible while a session runs.
+
+#### 19.7.1 Why a phone camera
+
+Cheap USB webcams commonly ignore exposure and white-balance requests, so their auto-exposure re-normalises the picture after every change and hides exactly the curves being measured. A measurement is only valid while exposure, ISO and white balance are fixed. The phone's Camera2 API can enforce that and report back what was actually applied for each frame.
+
+#### 19.7.2 Requirements on the Android side
+
+- **API:** Camera2 directly (not CameraX), because CameraX hides the per-frame exposure controls. Frames come from an `ImageReader` (`YUV_420_888`); no preview surface is needed for sampling.
+- **Lock modes**, chosen in this order and reported to the client in `probe_ready`:
+  1. `manual`: the device reports `REQUEST_AVAILABLE_CAPABILITIES` containing `MANUAL_SENSOR`. Set `CONTROL_AE_MODE_OFF`, fix `SENSOR_EXPOSURE_TIME` and `SENSOR_SENSITIVITY`, lock auto-white-balance (`CONTROL_AWB_LOCK`).
+  2. `ae_lock`: no `MANUAL_SENSOR`. Let auto-exposure converge for up to 2 s, then set `CONTROL_AE_LOCK` and `CONTROL_AWB_LOCK`. The values are whatever the camera settled on, so the client should start a session with the lamp at its intended base level.
+  3. Neither available: reject with `PROBE_UNSUPPORTED`.
+- **Per-frame verification:** every sample carries the exposure time and ISO read back from that frame's `CaptureResult`, not the requested values. If either changes during a session, the next batch is marked `locked: false` (see 19.7.4). This is how a silently ignored lock is detected.
+- **Frame rate:** request the highest rate the device offers at the chosen exposure, up to the `fps` in `probe_start`; report the achieved rate in `probe_end`.
+- **Region of interest:** a rectangle in normalised image coordinates. Averaged per frame over the Y, U and V planes and converted to R, G, B with BT.601 full range. Values are 0 to 255 floats and **gamma-encoded** (they are not linear light); clients linearise if they need to.
+- **Timestamps:** `SENSOR_TIMESTAMP` is the start of exposure. Report the time at the middle of the exposure at the ROI's centre row: `SENSOR_TIMESTAMP + exposure/2`, plus the centre row's share of `SENSOR_ROLLING_SHUTTER_SKEW` when the device reports it. All times are in the phone's `SystemClock.elapsedRealtimeNanos()` timebase. This requires `SENSOR_INFO_TIMESTAMP_SOURCE = REALTIME`; if the source is `UNKNOWN`, stamp each frame with `elapsedRealtimeNanos()` on arrival instead and set `timestampSource: "arrival"` in `probe_ready` so clients know it is jittery.
+- **Service:** the camera is used from `PlaybackService`; declare foreground service type `camera` and the matching permission where the target SDK requires it. Verify on the target phone (Galaxy A8 2018, API 26 to 28) that the camera stays accessible while the app is in the background with the service running.
+- **Probe screen:** an Activity showing a live preview with the ROI rectangle drawn on it and the current lock state, so the user can aim the phone and confirm the region. The ROI is set from the client in `probe_start`; the user can also adjust it here.
+- **Permission:** `CAMERA`, requested at runtime with an explanation. Denied means the probe is unavailable and reports `CAMERA_PERMISSION_DENIED`.
+- **One session at a time**, and not while the camera is in use by another app (`CAMERA_BUSY`).
+
+#### 19.7.3 Clients and authentication
+
+The probe is used by a second client alongside the Homey app, so the server accepts **more than one authenticated connection**. Each client is paired separately under §16.3 and holds its own `pairingToken`. `hello` gains an optional `clientName` (shown in the pairing notification so the user can tell a rig from Homey). Probe messages are accepted from any paired client; samples go only to the client that started the session.
+
+#### 19.7.4 Messages
+
+Downstream (client → Android):
+
+```jsonc
+// Estimate the clock offset. Client sends a burst and keeps the round with the smallest round trip.
+{ "type": "time_sync", "id": 7 }
+
+// Begin a session
+{
+  "type": "probe_start",
+  "sessionId": "uuid-string",
+  "roi": { "x": 0.40, "y": 0.40, "w": 0.20, "h": 0.20 },   // normalised, top-left origin
+  "exposureUs": 8000,        // requested; ignored in ae_lock mode
+  "iso": 400,                // requested; ignored in ae_lock mode
+  "fps": 60                  // upper bound
+}
+
+{ "type": "probe_stop", "sessionId": "uuid-string" }
+```
+
+Upstream (Android → client):
+
+```jsonc
+// Reply to time_sync. phoneNs is elapsedRealtimeNanos() read as close to message receipt as possible.
+{ "type": "time_sync_ack", "id": 7, "phoneNs": 123456789012345 }
+
+// Session is running; reports what was actually applied
+{
+  "type": "probe_ready",
+  "sessionId": "uuid-string",
+  "lockMode": "manual",              // "manual" | "ae_lock"
+  "timestampSource": "realtime",     // "realtime" | "arrival"
+  "applied": { "exposureUs": 8000, "iso": 400, "awbLocked": true, "fps": 60 },
+  "ranges": { "exposureUs": [100, 125000], "iso": [50, 1600], "maxFps": 60 }
+}
+
+// Samples, batched about every 100 ms. Each frame: [tNs, r, g, b, exposureUs, iso]
+{
+  "type": "probe_samples",
+  "sessionId": "uuid-string",
+  "seq": 12,                         // increments by 1 per batch; a gap means lost batches
+  "locked": true,                    // false if exposureUs or iso changed in any frame since the last batch
+  "frames": [[123456789012345, 201.4, 198.0, 190.2, 8000, 400]]
+}
+
+{ "type": "probe_end", "sessionId": "uuid-string", "reason": "stopped",
+  "frames": 1802, "achievedFps": 59.8, "droppedFrames": 3 }
+```
+
+`probe_end.reason` is `stopped`, `camera_error`, `connection_lost` or `permission_revoked`.
+
+New error codes (§3.3): `PROBE_UNSUPPORTED` (neither lock mode available), `PROBE_SESSION_ACTIVE`, `CAMERA_BUSY`, `CAMERA_PERMISSION_DENIED`, `PROBE_BAD_ROI`.
+
+#### 19.7.5 Clock synchronisation
+
+The client needs the phone-to-client clock offset to line up frame times with the commands it sent. The client sends 20 `time_sync` messages about 50 ms apart. For each, with `t0` the client's send time, `t3` its receive time and `p` the returned `phoneNs`, the offset is `p - (t0 + t3) / 2` and the round trip is `t3 - t0`. The client uses the round with the smallest round trip and records half of it as the uncertainty. It repeats the exchange after the session to detect drift.
+
+Expected accuracy on a home Wi-Fi network is roughly 5 to 10 ms. That is below one frame interval, so it is enough to read fade shapes and start delays of 100 ms and longer. It is not enough to resolve latency differences below about 30 ms between two lamps. The existing 15 s `ping`/`pong` heartbeat is unchanged and not used for this.
+
+#### 19.7.6 Out of scope
+
+- Streaming or storing images or video.
+- Linear or RAW output.
+- Calibrating absolute illuminance. Values show the shape and timing of a response, not lumens.
+- Any Homey capability or Flow card. A Homey-facing device (for example "brightness seen by the camera") is a possible later use of the same sampling code and is not specified here.
+
+#### 19.7.7 Open questions (resolve on the target phone before implementation)
+
+1. Does the Galaxy A8 2018 report `MANUAL_SENSOR`? If not, the probe runs in `ae_lock` mode on that phone, with weaker guarantees.
+2. Does it report `SENSOR_INFO_TIMESTAMP_SOURCE = REALTIME`?
+3. Does camera access survive with the app in the background under the foreground service?
+4. Multi-client support in the server: confirm the Ktor server and the pairing code allow a second concurrent paired client without changing Homey's behaviour.
+
+A short Android test activity that prints these four capabilities would answer 1 to 3 in minutes and should be the first implementation step.
 
 ---
 
