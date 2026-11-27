@@ -23,6 +23,10 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.CameraCapabilityActivity"
+            android:exported="true" />
+
         <service
             android:name=".service.PlaybackService"
             android:exported="false"

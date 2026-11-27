@@ -38,6 +38,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             binding.btnAdvanced.text = if (visible) "Advanced ▸" else "Advanced ▾"
         }
 
+        binding.btnCameraCaps.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), CameraCapabilityActivity::class.java))
+        }
+
         binding.btnDevTips.setOnClickListener {
             val visible = binding.layoutDevTips.visibility == View.VISIBLE
             binding.layoutDevTips.visibility = if (visible) View.GONE else View.VISIBLE
