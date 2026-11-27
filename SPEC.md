@@ -817,7 +817,7 @@ Cheap USB webcams commonly ignore exposure and white-balance requests, so their 
 - **Frame rate:** request the highest rate the device offers at the chosen exposure, up to the `fps` in `probe_start`; report the achieved rate in `probe_end`.
 - **Region of interest:** a rectangle in normalised image coordinates. Averaged per frame over the Y, U and V planes and converted to R, G, B with BT.601 full range. Values are 0 to 255 floats and **gamma-encoded** (they are not linear light); clients linearise if they need to.
 - **Timestamps:** `SENSOR_TIMESTAMP` is the start of exposure. Report the time at the middle of the exposure at the ROI's centre row: `SENSOR_TIMESTAMP + exposure/2`, plus the centre row's share of `SENSOR_ROLLING_SHUTTER_SKEW` when the device reports it. All times are in the phone's `SystemClock.elapsedRealtimeNanos()` timebase. This requires `SENSOR_INFO_TIMESTAMP_SOURCE = REALTIME`; if the source is `UNKNOWN`, stamp each frame with `elapsedRealtimeNanos()` on arrival instead and set `timestampSource: "arrival"` in `probe_ready` so clients know it is jittery.
-- **Service:** the camera is used from `PlaybackService`; declare foreground service type `camera` and the matching permission where the target SDK requires it. Verify on the target phone (Galaxy A8 2018, API 26 to 28) that the camera stays accessible while the app is in the background with the service running.
+- **Foreground use:** a session runs while the app is open in the foreground (the probe screen is showing). Background operation under a foreground service of type `camera` is optional and not required by the first version; if added later, verify on the target phone (Galaxy A8 2018, API 26 to 28) that camera access survives backgrounding.
 - **Probe screen:** an Activity showing a live preview with the ROI rectangle drawn on it and the current lock state, so the user can aim the phone and confirm the region. The ROI is set from the client in `probe_start`; the user can also adjust it here.
 - **Permission:** `CAMERA`, requested at runtime with an explanation. Denied means the probe is unavailable and reports `CAMERA_PERMISSION_DENIED`.
 - **One session at a time**, and not while the camera is in use by another app (`CAMERA_BUSY`).
@@ -895,12 +895,13 @@ Expected accuracy on a home Wi-Fi network is roughly 5 to 10 ms. That is below o
 
 #### 19.7.7 Open questions (resolve on the target phone before implementation)
 
-1. Does the Galaxy A8 2018 report `MANUAL_SENSOR`? If not, the probe runs in `ae_lock` mode on that phone, with weaker guarantees.
-2. Does it report `SENSOR_INFO_TIMESTAMP_SOURCE = REALTIME`?
-3. Does camera access survive with the app in the background under the foreground service?
-4. Multi-client support in the server: confirm the Ktor server and the pairing code allow a second concurrent paired client without changing Homey's behaviour.
+Answered by the owner: the target phone's camera app has a Pro mode with manual exposure, ISO and white balance, so manual control exists in hardware; whether the Camera2 API exposes it (`MANUAL_SENSOR`) still has to be confirmed on the device. The phone can stay open on the probe screen during a session, so background camera access is not required.
 
-A short Android test activity that prints these four capabilities would answer 1 to 3 in minutes and should be the first implementation step.
+1. Does the Galaxy A8 2018 report `MANUAL_SENSOR` through Camera2? If not, the probe runs in `ae_lock` mode on that phone, with weaker guarantees.
+2. Does it report `SENSOR_INFO_TIMESTAMP_SOURCE = REALTIME`? If not, frames are stamped on arrival (§19.7.2) and the timing accuracy is worse.
+3. Multi-client support in the server: confirm the Ktor server and the pairing code allow a second concurrent paired client without changing Homey's behaviour. (§16 pairing may not be implemented in the app yet; check before designing around it.)
+
+The capability report screen (TODO 10.1) answers 1 and 2 in minutes and is the first implementation step.
 
 ---
 
