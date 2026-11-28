@@ -42,6 +42,10 @@ class SettingsFragment : Fragment(R.layout.fragment_settings) {
             startActivity(android.content.Intent(requireContext(), CameraCapabilityActivity::class.java))
         }
 
+        binding.btnLightProbe.setOnClickListener {
+            startActivity(android.content.Intent(requireContext(), ProbeActivity::class.java))
+        }
+
         binding.btnDevTips.setOnClickListener {
             val visible = binding.layoutDevTips.visibility == View.VISIBLE
             binding.layoutDevTips.visibility = if (visible) View.GONE else View.VISIBLE

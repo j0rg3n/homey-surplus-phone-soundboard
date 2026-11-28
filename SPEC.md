@@ -878,7 +878,7 @@ Upstream (Android → client):
 
 `probe_end.reason` is `stopped`, `camera_error`, `connection_lost` or `permission_revoked`.
 
-New error codes (§3.3): `PROBE_UNSUPPORTED` (neither lock mode available), `PROBE_SESSION_ACTIVE`, `CAMERA_BUSY`, `CAMERA_PERMISSION_DENIED`, `PROBE_BAD_ROI`.
+New error codes (§3.3): `PROBE_UNSUPPORTED` (neither lock mode available), `PROBE_SESSION_ACTIVE`, `CAMERA_BUSY`, `CAMERA_PERMISSION_DENIED`, `PROBE_BAD_ROI`, `PROBE_SCREEN_CLOSED` (the probe screen is not showing on the phone).
 
 #### 19.7.5 Clock synchronisation
 
@@ -902,6 +902,8 @@ Answered by the owner: the target phone's camera app has a Pro mode with manual 
 3. Multi-client support in the server: confirm the Ktor server and the pairing code allow a second concurrent paired client without changing Homey's behaviour. (§16 pairing may not be implemented in the app yet; check before designing around it.)
 
 The capability report screen (TODO 10.1) answers 1 and 2 in minutes and is the first implementation step.
+
+Results so far, on a Galaxy A12 (SM-A125F) used in place of the A8: question 1, no `MANUAL_SENSOR` (LIMITED level), so `ae_lock` mode; question 2, `REALTIME`; no rolling-shutter skew in results; 30 fps maximum. The A8 has not been run. Question 3: the server accepts several connections already and no pairing exists in the app, so a rig connects like any client.
 
 ---
 

@@ -54,6 +54,7 @@ object ErrorCode {
     const val CAMERA_BUSY = "CAMERA_BUSY"
     const val CAMERA_PERMISSION_DENIED = "CAMERA_PERMISSION_DENIED"
     const val PROBE_BAD_ROI = "PROBE_BAD_ROI"
+    const val PROBE_SCREEN_CLOSED = "PROBE_SCREEN_CLOSED"
 }
 
 /** SPEC §19.7.2: how exposure is held fixed during a probe session. */

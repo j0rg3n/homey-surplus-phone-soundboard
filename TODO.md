@@ -94,12 +94,12 @@ See CLAUDE.md for rules governing how this TODO should be maintained.
 ## Group 10 — Light Probe: Foundations
 *Per SPEC §19.7. Items are independent.*
 
-- [ ] **10.1** Camera capability report screen: for each camera, show hardware level, `MANUAL_SENSOR`, timestamp source, exposure/ISO ranges, max fps and rolling-shutter-skew support (SPEC §19.7.7); the report is built by a pure function with unit tests over fake characteristics.
+- [x] **10.1** Camera capability report screen: for each camera, show hardware level, `MANUAL_SENSOR`, timestamp source, exposure/ISO ranges, max fps and rolling-shutter-skew support (SPEC §19.7.7); the report is built by a pure function with unit tests over fake characteristics. Run on a Galaxy A12 (SM-A125F): LIMITED, no `MANUAL_SENSOR`, REALTIME timestamps, 30 fps, so `ae_lock` mode; the Galaxy A8 2018 is still to be run.
 - [x] **10.2** Probe protocol and sampling core, no camera: `probe_*`/`time_sync` messages in `Constants.kt` and `MessageProtocol.kt`, ROI mean + BT.601 conversion, mid-exposure timestamp maths, `locked` detection and batching (SPEC §19.7.2, §19.7.4); unit tests for each.
 
 ## Group 11 — Light Probe: On Device
 *Requires Group 10. Per SPEC §19.7. Items are independent.*
 
-- [ ] **11.1** Camera2 probe session and probe screen: `ImageReader` capture with `manual`/`ae_lock` modes, live preview with the ROI drawn, per-frame exposure read-back (SPEC §19.7.2); instrumented test on a device.
-- [ ] **11.2** Second concurrent client in the WebSocket server, with `clientName` in `hello`, so a rig can connect beside Homey (SPEC §19.7.3); integration test with two clients.
+- [ ] **11.1** Camera2 probe session and probe screen: `ImageReader` capture with `manual`/`ae_lock` modes, live preview with the ROI drawn, per-frame exposure read-back (SPEC §19.7.2); instrumented test on a device. Done: `Camera2ProbeHost`, `ProbeActivity` with ROI overlay, `ProbeHub`, `FramePairer`, unit tests, and a manual end-to-end run on the A12. Remaining: instrumented test, and adjusting the ROI on the screen.
+- [ ] **11.2** Second concurrent client in the WebSocket server, with `clientName` in `hello`, so a rig can connect beside Homey (SPEC §19.7.3); integration test with two clients. Done: the server already accepts several connections; a probe-only client no longer clears Homey's playback state on disconnect; `WebSocketProbeTest`. Remaining: `clientName` in `hello` (and pairing, if §16 is implemented).
 
