@@ -110,6 +110,7 @@ class PlaybackService : Service() {
                 sounds = { cachedSounds },
                 lookupSound = { id -> sampleRepository.getById(id) },
                 playbackRepository = playbackRepository,
+                probeHub = com.soundboard.probe.ProbeHubHolder.hub,
             )
         }.also { it.start(wait = false) }
 

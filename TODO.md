@@ -88,3 +88,18 @@ See CLAUDE.md for rules governing how this TODO should be maintained.
 - [ ] **9.6** iOS app: evaluate feasibility, list required hardware for development (Mac + iPhone), and write a brief plan; do not implement until hardware is confirmed available (Todoist #6gWVHjGq3VFF8HRJ).
 - [ ] **9.7** Additional Surplus device types (per SPEC §19): write a scoping and feasibility note for each — flashlight, lux sensor, motion/accelerometer, camera snapshot, GPS location. Identify Android API, required permissions, and Homey capability/card type for each. No implementation — produce a planning document only (Todoist #6gWVJ3435QqRPQWr).
 - [ ] **9.8** Library screen UX improvements per SPEC §5.3: swipe-left=edit, swipe-right=delete-with-confirmation, tap=preview, ⋯ overflow menu. Also implement loop guard (any instance playing → stop all instead of stacking). Espresso tests for swipe/tap/overflow interactions (Todoist #6gXJg8xCJMgCRq7g).
+
+---
+
+## Group 10 — Light Probe: Foundations
+*Per SPEC §19.7. Items are independent.*
+
+- [x] **10.1** Camera capability report screen: for each camera, show hardware level, `MANUAL_SENSOR`, timestamp source, exposure/ISO ranges, max fps and rolling-shutter-skew support (SPEC §19.7.7); the report is built by a pure function with unit tests over fake characteristics. Run on a Galaxy A12 (SM-A125F): LIMITED, no `MANUAL_SENSOR`, REALTIME timestamps, 30 fps, so `ae_lock` mode; the Galaxy A8 2018 is still to be run.
+- [x] **10.2** Probe protocol and sampling core, no camera: `probe_*`/`time_sync` messages in `Constants.kt` and `MessageProtocol.kt`, ROI mean + BT.601 conversion, mid-exposure timestamp maths, `locked` detection and batching (SPEC §19.7.2, §19.7.4); unit tests for each.
+
+## Group 11 — Light Probe: On Device
+*Requires Group 10. Per SPEC §19.7. Items are independent.*
+
+- [ ] **11.1** Camera2 probe session and probe screen: `ImageReader` capture with `manual`/`ae_lock` modes, live preview with the ROI drawn, per-frame exposure read-back (SPEC §19.7.2); instrumented test on a device. Done: `Camera2ProbeHost`, `ProbeActivity` with ROI overlay, `ProbeHub`, `FramePairer`, unit tests, and a manual end-to-end run on the A12. Remaining: instrumented test, and adjusting the ROI on the screen.
+- [ ] **11.2** Second concurrent client in the WebSocket server, with `clientName` in `hello`, so a rig can connect beside Homey (SPEC §19.7.3); integration test with two clients. Done: the server already accepts several connections; a probe-only client no longer clears Homey's playback state on disconnect; `WebSocketProbeTest`. Remaining: `clientName` in `hello` (and pairing, if §16 is implemented).
+

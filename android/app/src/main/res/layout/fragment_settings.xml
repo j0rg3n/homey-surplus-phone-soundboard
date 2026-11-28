@@ -74,6 +74,24 @@
 
         </LinearLayout>
 
+        <Button
+            android:id="@+id/btn_camera_caps"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Camera capabilities"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:layout_marginBottom="8dp" />
+
+        <Button
+            android:id="@+id/btn_light_probe"
+            style="?attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Light probe"
+            android:textAppearance="?attr/textAppearanceTitleMedium"
+            android:layout_marginBottom="8dp" />
+
         <!-- Developer tips section -->
         <Button
             android:id="@+id/btn_dev_tips"

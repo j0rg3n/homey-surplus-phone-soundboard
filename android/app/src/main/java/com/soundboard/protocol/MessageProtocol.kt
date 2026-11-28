@@ -16,6 +16,18 @@ data class SoundInfo(
     val defaultVolume: Int,
 )
 
+/** Region of interest in normalised image coordinates, top-left origin (SPEC §19.7.4). */
+data class Roi(val x: Double, val y: Double, val w: Double, val h: Double) {
+    fun isValid(): Boolean = x >= 0.0 && y >= 0.0 && w > 0.0 && h > 0.0 && x + w <= 1.0 && y + h <= 1.0
+}
+
+data class ProbeApplied(val exposureUs: Long, val iso: Int, val awbLocked: Boolean, val fps: Int)
+
+data class ProbeRanges(val exposureUsMin: Long, val exposureUsMax: Long, val isoMin: Int, val isoMax: Int, val maxFps: Int)
+
+/** One sampled frame: time in the phone's elapsedRealtimeNanos timebase, 0-255 gamma-encoded RGB, and what the camera really used. */
+data class ProbeFrame(val tNs: Long, val r: Double, val g: Double, val b: Double, val exposureUs: Long, val iso: Int)
+
 sealed class SoundboardMessage {
     abstract val type: String
 
@@ -61,6 +73,39 @@ sealed class SoundboardMessage {
     data class Error(val handle: String?, val code: String, val message: String) : SoundboardMessage() {
         override val type = Msg.ERROR
     }
+    data class TimeSync(val id: Int) : SoundboardMessage() {
+        override val type = Msg.TIME_SYNC
+    }
+    data class TimeSyncAck(val id: Int, val phoneNs: Long) : SoundboardMessage() {
+        override val type = Msg.TIME_SYNC_ACK
+    }
+    data class ProbeStart(val sessionId: String, val roi: Roi, val exposureUs: Long, val iso: Int, val fps: Int) : SoundboardMessage() {
+        override val type = Msg.PROBE_START
+    }
+    data class ProbeStop(val sessionId: String) : SoundboardMessage() {
+        override val type = Msg.PROBE_STOP
+    }
+    data class ProbeReady(
+        val sessionId: String,
+        val lockMode: String,
+        val timestampSource: String,
+        val applied: ProbeApplied,
+        val ranges: ProbeRanges,
+    ) : SoundboardMessage() {
+        override val type = Msg.PROBE_READY
+    }
+    data class ProbeSamples(val sessionId: String, val seq: Int, val locked: Boolean, val frames: List<ProbeFrame>) : SoundboardMessage() {
+        override val type = Msg.PROBE_SAMPLES
+    }
+    data class ProbeEnd(
+        val sessionId: String,
+        val reason: String,
+        val frames: Int,
+        val achievedFps: Double,
+        val droppedFrames: Int,
+    ) : SoundboardMessage() {
+        override val type = Msg.PROBE_END
+    }
 }
 
 data class ValidationResult(val valid: Boolean, val errors: List<String>)
@@ -80,6 +125,13 @@ private val REQUIRED_FIELDS = mapOf(
     Msg.PING to emptyList(),
     Msg.PONG to emptyList(),
     Msg.ERROR to listOf("code", "message"),
+    Msg.TIME_SYNC to listOf("id"),
+    Msg.TIME_SYNC_ACK to listOf("id", "phoneNs"),
+    Msg.PROBE_START to listOf("sessionId", "roi", "exposureUs", "iso", "fps"),
+    Msg.PROBE_STOP to listOf("sessionId"),
+    Msg.PROBE_READY to listOf("sessionId", "lockMode", "timestampSource", "applied", "ranges"),
+    Msg.PROBE_SAMPLES to listOf("sessionId", "seq", "locked", "frames"),
+    Msg.PROBE_END to listOf("sessionId", "reason", "frames", "achievedFps", "droppedFrames"),
 )
 
 object MessageProtocol {
@@ -122,6 +174,59 @@ object MessageProtocol {
                 if (msg.handle != null) addProperty("handle", msg.handle) else add("handle", com.google.gson.JsonNull.INSTANCE)
                 addProperty("code", msg.code)
                 addProperty("message", msg.message)
+            }
+            is SoundboardMessage.TimeSync -> addProperty("id", msg.id)
+            is SoundboardMessage.TimeSyncAck -> {
+                addProperty("id", msg.id)
+                addProperty("phoneNs", msg.phoneNs)
+            }
+            is SoundboardMessage.ProbeStart -> {
+                addProperty("sessionId", msg.sessionId)
+                add("roi", JsonObject().apply {
+                    addProperty("x", msg.roi.x)
+                    addProperty("y", msg.roi.y)
+                    addProperty("w", msg.roi.w)
+                    addProperty("h", msg.roi.h)
+                })
+                addProperty("exposureUs", msg.exposureUs)
+                addProperty("iso", msg.iso)
+                addProperty("fps", msg.fps)
+            }
+            is SoundboardMessage.ProbeStop -> addProperty("sessionId", msg.sessionId)
+            is SoundboardMessage.ProbeReady -> {
+                addProperty("sessionId", msg.sessionId)
+                addProperty("lockMode", msg.lockMode)
+                addProperty("timestampSource", msg.timestampSource)
+                add("applied", JsonObject().apply {
+                    addProperty("exposureUs", msg.applied.exposureUs)
+                    addProperty("iso", msg.applied.iso)
+                    addProperty("awbLocked", msg.applied.awbLocked)
+                    addProperty("fps", msg.applied.fps)
+                })
+                add("ranges", JsonObject().apply {
+                    add("exposureUs", JsonArray().apply { add(msg.ranges.exposureUsMin); add(msg.ranges.exposureUsMax) })
+                    add("iso", JsonArray().apply { add(msg.ranges.isoMin); add(msg.ranges.isoMax) })
+                    addProperty("maxFps", msg.ranges.maxFps)
+                })
+            }
+            is SoundboardMessage.ProbeSamples -> {
+                addProperty("sessionId", msg.sessionId)
+                addProperty("seq", msg.seq)
+                addProperty("locked", msg.locked)
+                add("frames", JsonArray().also { arr ->
+                    msg.frames.forEach { f ->
+                        arr.add(JsonArray().apply {
+                            add(f.tNs); add(f.r); add(f.g); add(f.b); add(f.exposureUs); add(f.iso)
+                        })
+                    }
+                })
+            }
+            is SoundboardMessage.ProbeEnd -> {
+                addProperty("sessionId", msg.sessionId)
+                addProperty("reason", msg.reason)
+                addProperty("frames", msg.frames)
+                addProperty("achievedFps", msg.achievedFps)
+                addProperty("droppedFrames", msg.droppedFrames)
             }
         }
     }.toString()
@@ -179,6 +284,53 @@ object MessageProtocol {
                 handle = obj.get("handle")?.takeIf { !it.isJsonNull }?.asString,
                 code = obj.get("code").asString,
                 message = obj.get("message").asString,
+            )
+            Msg.TIME_SYNC -> SoundboardMessage.TimeSync(id = obj.get("id").asInt)
+            Msg.TIME_SYNC_ACK -> SoundboardMessage.TimeSyncAck(id = obj.get("id").asInt, phoneNs = obj.get("phoneNs").asLong)
+            Msg.PROBE_START -> {
+                val roi = obj.get("roi").asJsonObject
+                SoundboardMessage.ProbeStart(
+                    sessionId = obj.get("sessionId").asString,
+                    roi = Roi(roi.get("x").asDouble, roi.get("y").asDouble, roi.get("w").asDouble, roi.get("h").asDouble),
+                    exposureUs = obj.get("exposureUs").asLong,
+                    iso = obj.get("iso").asInt,
+                    fps = obj.get("fps").asInt,
+                )
+            }
+            Msg.PROBE_STOP -> SoundboardMessage.ProbeStop(sessionId = obj.get("sessionId").asString)
+            Msg.PROBE_READY -> {
+                val applied = obj.get("applied").asJsonObject
+                val ranges = obj.get("ranges").asJsonObject
+                val exp = ranges.get("exposureUs").asJsonArray
+                val iso = ranges.get("iso").asJsonArray
+                SoundboardMessage.ProbeReady(
+                    sessionId = obj.get("sessionId").asString,
+                    lockMode = obj.get("lockMode").asString,
+                    timestampSource = obj.get("timestampSource").asString,
+                    applied = ProbeApplied(
+                        exposureUs = applied.get("exposureUs").asLong,
+                        iso = applied.get("iso").asInt,
+                        awbLocked = applied.get("awbLocked").asBoolean,
+                        fps = applied.get("fps").asInt,
+                    ),
+                    ranges = ProbeRanges(exp[0].asLong, exp[1].asLong, iso[0].asInt, iso[1].asInt, ranges.get("maxFps").asInt),
+                )
+            }
+            Msg.PROBE_SAMPLES -> SoundboardMessage.ProbeSamples(
+                sessionId = obj.get("sessionId").asString,
+                seq = obj.get("seq").asInt,
+                locked = obj.get("locked").asBoolean,
+                frames = obj.get("frames").asJsonArray.map { el ->
+                    val a = el.asJsonArray
+                    ProbeFrame(a[0].asLong, a[1].asDouble, a[2].asDouble, a[3].asDouble, a[4].asLong, a[5].asInt)
+                },
+            )
+            Msg.PROBE_END -> SoundboardMessage.ProbeEnd(
+                sessionId = obj.get("sessionId").asString,
+                reason = obj.get("reason").asString,
+                frames = obj.get("frames").asInt,
+                achievedFps = obj.get("achievedFps").asDouble,
+                droppedFrames = obj.get("droppedFrames").asInt,
             )
             else -> throw IllegalArgumentException("Unknown message type: $type")
         }
